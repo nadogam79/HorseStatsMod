@@ -21,7 +21,7 @@ import java.util.stream.Collectors;
 public class DisplayService {
 
     public static void displayOverlayStats(@NotNull ModConfig config, @NotNull HorseStats stats) {
-        Minecraft.getInstance().gui.setOverlayMessage(buildOverlayMessage(config, stats), false);
+        Minecraft.getInstance().gui.hud.setOverlayMessage(buildOverlayMessage(config, stats), false);
     }
 
     public static void displayContainerStats(
