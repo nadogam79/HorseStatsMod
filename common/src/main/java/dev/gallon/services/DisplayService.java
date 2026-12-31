@@ -56,7 +56,7 @@ public class DisplayService {
                 guiGraphics, config, stats, containerWidth + PANEL_GAP, availableRightWidth, containerMouseX, containerMouseY
         );
 
-        // Without the panel, the statistics are still available by hovering the mount's name
+        // Without the full panel, all the details are still available by hovering the mount's name
         if (!panelDisplayed) {
             displayStatsInHoveringText(guiGraphics, config, stats, containerWidth, containerMouseX, containerMouseY);
         }
@@ -66,7 +66,8 @@ public class DisplayService {
      * Draws the statistics in a panel next to the right side of the container, like the potion effects next to the
      * player inventory, so that they never overlap the mount's name.
      *
-     * @return false when the screen is too narrow to display the panel
+     * @return false when the screen is too narrow to display the full panel. In this case, a compact panel with only the
+     * raw values is displayed instead, if there is enough room for it
      */
     private static boolean displayStatsPanel(
             @NotNull GuiGraphicsExtractor guiGraphics,
@@ -79,12 +80,17 @@ public class DisplayService {
     ) {
         Font font = Minecraft.getInstance().font;
         List<PanelLine> lines = buildPanelLines(config, stats);
-        int textWidth = lines.stream().mapToInt(line -> font.width(line.text())).max().orElse(0);
-        int width = textWidth + 2 * PANEL_PADDING;
-        int height = lines.size() * PANEL_LINE_HEIGHT + 2 * PANEL_PADDING - 2;
+        int width = getPanelWidth(font, lines);
+        final boolean fullPanel = width <= availableWidth;
+        if (!fullPanel) {
+            List<Component> details = buildDetailedStatsLines(config, stats);
+            lines = buildCompactPanelTexts(config, stats).stream().map(text -> new PanelLine(text, details)).toList();
+            width = getPanelWidth(font, lines);
+        }
         if (lines.isEmpty() || width > availableWidth) {
             return false;
         }
+        int height = lines.size() * PANEL_LINE_HEIGHT + 2 * PANEL_PADDING - 2;
 
         final int y0 = 0;
         guiGraphics.blitSprite(GuiPipeline.TEXTURED, PANEL_SPRITE, x0, y0, width, height);
@@ -101,7 +107,48 @@ public class DisplayService {
             }
         }
 
-        return true;
+        return fullPanel;
+    }
+
+    private static int getPanelWidth(@NotNull Font font, @NotNull List<PanelLine> lines) {
+        return lines.stream().mapToInt(line -> font.width(line.text())).max().orElse(0) + 2 * PANEL_PADDING;
+    }
+
+    /**
+     * @return the shortest lines possible: no converted value, no min / max, and no owner
+     */
+    static @NotNull List<Component> buildCompactPanelTexts(@NotNull ModConfig config, @NotNull HorseStats stats) {
+        List<Component> texts = new ArrayList<>();
+
+        if (config.getGroupedStats() == GroupedKind.GROUPED) {
+            texts.add(buildCompactText(config, I18nKeys.STATS, stats.getGroupedStats(), 0, 100, stats.getGroupedStatsStr()));
+            return texts;
+        }
+
+        texts.add(buildCompactText(config, I18nKeys.HEALTH, stats.health(), stats.minHealth(), stats.maxHealth(), stats.getRawHealthStr()));
+        texts.add(buildCompactText(config, I18nKeys.JUMP_HEIGHT, stats.jumpHeight(), stats.minJumpHeight(), stats.maxJumpHeight(), stats.getRawJumpStrengthStr()));
+        texts.add(buildCompactText(config, I18nKeys.SPEED, stats.speed(), stats.minSpeed(), stats.maxSpeed(), stats.getRawMovementSpeedStr()));
+        stats.slots().ifPresent(slots -> texts.add(
+                buildCompactText(config, I18nKeys.SLOTS, slots, stats.minSlots(), stats.maxSlots(), stats.getSlotsStr(config.getDisplayStatsInPercentage()))
+        ));
+        if (config.getGroupedStats() == GroupedKind.GROUPED_AND_INDIVIDUAL) {
+            texts.add(buildCompactText(config, I18nKeys.OVERALL, stats.getGroupedStats(), 0, 100, stats.getGroupedStatsStr()));
+        }
+
+        return texts;
+    }
+
+    private static @NotNull Component buildCompactText(
+            @NotNull ModConfig config,
+            @NotNull String labelKey,
+            double value,
+            @NotNull Number min,
+            @NotNull Number max,
+            @NotNull String valueStr
+    ) {
+        return Component.literal(
+                I18n.get(labelKey) + ": " + getColorTextFormat(config, value, min.doubleValue(), max.doubleValue()) + valueStr
+        );
     }
 
     private static @NotNull List<PanelLine> buildPanelLines(@NotNull ModConfig config, @NotNull HorseStats stats) {
@@ -119,7 +166,7 @@ public class DisplayService {
             ));
         } else {
             lines.add(new PanelLine(
-                    buildStatLine(config, I18nKeys.HEALTH, stats.health(), stats.minHealth(), stats.maxHealth(), stats.getHealthStr(percentage)),
+                    buildStatLine(config, I18nKeys.HEALTH, stats.health(), stats.minHealth(), stats.maxHealth(), stats.getRawHealthStr(), stats.getHealthStr(percentage)),
                     percentage ? List.of() : buildStatDetails(
                             config.getColoredStats(),
                             I18n.get(I18nKeys.HEALTH) + " (" + I18n.get(I18nKeys.HEALTH) + "):",
@@ -128,7 +175,7 @@ public class DisplayService {
                     )
             ));
             lines.add(new PanelLine(
-                    buildStatLine(config, I18nKeys.JUMP_HEIGHT, stats.jumpHeight(), stats.minJumpHeight(), stats.maxJumpHeight(), stats.getJumpHeightStr(percentage)),
+                    buildStatLine(config, I18nKeys.JUMP_HEIGHT, stats.jumpHeight(), stats.minJumpHeight(), stats.maxJumpHeight(), stats.getRawJumpStrengthStr(), stats.getJumpHeightStr(percentage)),
                     percentage ? List.of() : buildStatDetails(
                             config.getColoredStats(),
                             I18n.get(I18nKeys.JUMP_HEIGHT) + " (" + I18n.get(I18nKeys.BLOCKS) + "):",
@@ -137,7 +184,7 @@ public class DisplayService {
                     )
             ));
             lines.add(new PanelLine(
-                    buildStatLine(config, I18nKeys.SPEED, stats.speed(), stats.minSpeed(), stats.maxSpeed(), stats.getSpeedStr(percentage)),
+                    buildStatLine(config, I18nKeys.SPEED, stats.speed(), stats.minSpeed(), stats.maxSpeed(), stats.getRawMovementSpeedStr(), stats.getSpeedStr(percentage)),
                     percentage ? List.of() : buildStatDetails(
                             config.getColoredStats(),
                             I18n.get(I18nKeys.SPEED) + " (" + I18n.get(I18nKeys.METERS_PER_SECONDS) + "):",
@@ -193,9 +240,9 @@ public class DisplayService {
     private static @NotNull List<Component> buildDetailedStatsLines(@NotNull ModConfig config, @NotNull HorseStats stats) {
         final boolean percentage = config.getDisplayStatsInPercentage();
         List<Component> textLines = new ArrayList<>();
-        textLines.add(buildStatLine(config, I18nKeys.HEALTH, stats.health(), stats.minHealth(), stats.maxHealth(), stats.getHealthStr(percentage)));
-        textLines.add(buildStatLine(config, I18nKeys.JUMP_HEIGHT, stats.jumpHeight(), stats.minJumpHeight(), stats.maxJumpHeight(), stats.getJumpHeightStr(percentage)));
-        textLines.add(buildStatLine(config, I18nKeys.SPEED, stats.speed(), stats.minSpeed(), stats.maxSpeed(), stats.getSpeedStr(percentage)));
+        textLines.add(buildStatLine(config, I18nKeys.HEALTH, stats.health(), stats.minHealth(), stats.maxHealth(), stats.getRawHealthStr(), stats.getHealthStr(percentage)));
+        textLines.add(buildStatLine(config, I18nKeys.JUMP_HEIGHT, stats.jumpHeight(), stats.minJumpHeight(), stats.maxJumpHeight(), stats.getRawJumpStrengthStr(), stats.getJumpHeightStr(percentage)));
+        textLines.add(buildStatLine(config, I18nKeys.SPEED, stats.speed(), stats.minSpeed(), stats.maxSpeed(), stats.getRawMovementSpeedStr(), stats.getSpeedStr(percentage)));
         stats.slots().ifPresent(slots -> textLines.add(
                 buildStatLine(config, I18nKeys.SLOTS, slots, stats.minSlots(), stats.maxSlots(), stats.getSlotsStr(percentage))
         ));
@@ -247,20 +294,23 @@ public class DisplayService {
             case GroupedKind.INDIVIDUAL :
                 return Component.literal(
                     I18n.get(I18nKeys.HEALTH) + ": " +
+                            formatRawPrefix(config, stats.getRawHealthStr(), stats.health(), stats.minHealth(), stats.maxHealth()) +
                             (displayMin ? (red + stats.minHealth() + reset + "/") : "") +
                             getColorTextFormat(config, stats.health(), stats.minHealth(), stats.maxHealth()) + stats.getHealthStr(config.getDisplayStatsInPercentage()) +
                             (displayMax ? (reset + "/" + green + stats.maxHealth()) : "") +
-                            reset + " " +
+                            reset + ") " +
                             I18n.get(I18nKeys.JUMP_HEIGHT) + ": " +
+                            formatRawPrefix(config, stats.getRawJumpStrengthStr(), stats.jumpHeight(), stats.minJumpHeight(), stats.maxJumpHeight()) +
                             (displayMin ? (red + stats.minJumpHeight() + reset + "/") : "") +
                             getColorTextFormat(config, stats.jumpHeight(), stats.minJumpHeight(), stats.maxJumpHeight()) + stats.getJumpHeightStr(config.getDisplayStatsInPercentage()) +
                             (displayMax ? (reset + "/" + green + stats.maxJumpHeight()) : "") +
-                            reset + " " +
+                            reset + ") " +
                             I18n.get(I18nKeys.SPEED) + ": " +
+                            formatRawPrefix(config, stats.getRawMovementSpeedStr(), stats.speed(), stats.minSpeed(), stats.maxSpeed()) +
                             (displayMin ? (red + stats.minSpeed() + reset + "/") : "") +
                             getColorTextFormat(config, stats.speed(), stats.minSpeed(), stats.maxSpeed()) + stats.getSpeedStr(config.getDisplayStatsInPercentage()) +
                             (displayMax ? (reset + "/" + green + stats.maxSpeed()) : "") +
-                            reset + " " +
+                            reset + ") " +
                             (stats.slots().isEmpty() ? "" : (
                                     I18n.get(I18nKeys.SLOTS) + ": " +
                                             (displayMin ? (red + stats.minSlots() + reset + "/") : "") +
@@ -274,20 +324,23 @@ public class DisplayService {
             case GroupedKind.GROUPED_AND_INDIVIDUAL :
                 return Component.literal(
                     I18n.get(I18nKeys.HEALTH) + ": " +
+                            formatRawPrefix(config, stats.getRawHealthStr(), stats.health(), stats.minHealth(), stats.maxHealth()) +
                             (displayMin ? (red + stats.minHealth() + reset + "/") : "") +
                             getColorTextFormat(config, stats.health(), stats.minHealth(), stats.maxHealth()) + stats.getHealthStr(config.getDisplayStatsInPercentage()) +
                             (displayMax ? (reset + "/" + green + stats.maxHealth()) : "") +
-                            reset + " " +
+                            reset + ") " +
                             I18n.get(I18nKeys.JUMP_HEIGHT) + ": " +
+                            formatRawPrefix(config, stats.getRawJumpStrengthStr(), stats.jumpHeight(), stats.minJumpHeight(), stats.maxJumpHeight()) +
                             (displayMin ? (red + stats.minJumpHeight() + reset + "/") : "") +
                             getColorTextFormat(config, stats.jumpHeight(), stats.minJumpHeight(), stats.maxJumpHeight()) + stats.getJumpHeightStr(config.getDisplayStatsInPercentage()) +
                             (displayMax ? (reset + "/" + green + stats.maxJumpHeight()) : "") +
-                            reset + " " +
+                            reset + ") " +
                             I18n.get(I18nKeys.SPEED) + ": " +
+                            formatRawPrefix(config, stats.getRawMovementSpeedStr(), stats.speed(), stats.minSpeed(), stats.maxSpeed()) +
                             (displayMin ? (red + stats.minSpeed() + reset + "/") : "") +
                             getColorTextFormat(config, stats.speed(), stats.minSpeed(), stats.maxSpeed()) + stats.getSpeedStr(config.getDisplayStatsInPercentage()) +
                             (displayMax ? (reset + "/" + green + stats.maxSpeed()) : "") +
-                            reset +
+                            reset + ")" +
                             (stats.slots().isEmpty() ? "" : (
                                     " " + I18n.get(I18nKeys.SLOTS) + ": " +
                                             (displayMin ? (red + stats.minSlots() + reset + "/") : "") +
@@ -319,9 +372,9 @@ public class DisplayService {
             return lines;
         }
 
-        lines.add(buildStatLine(config, I18nKeys.HEALTH, stats.health(), stats.minHealth(), stats.maxHealth(), stats.getHealthStr(percentage)));
-        lines.add(buildStatLine(config, I18nKeys.JUMP_HEIGHT, stats.jumpHeight(), stats.minJumpHeight(), stats.maxJumpHeight(), stats.getJumpHeightStr(percentage)));
-        lines.add(buildStatLine(config, I18nKeys.SPEED, stats.speed(), stats.minSpeed(), stats.maxSpeed(), stats.getSpeedStr(percentage)));
+        lines.add(buildStatLine(config, I18nKeys.HEALTH, stats.health(), stats.minHealth(), stats.maxHealth(), stats.getRawHealthStr(), stats.getHealthStr(percentage)));
+        lines.add(buildStatLine(config, I18nKeys.JUMP_HEIGHT, stats.jumpHeight(), stats.minJumpHeight(), stats.maxJumpHeight(), stats.getRawJumpStrengthStr(), stats.getJumpHeightStr(percentage)));
+        lines.add(buildStatLine(config, I18nKeys.SPEED, stats.speed(), stats.minSpeed(), stats.maxSpeed(), stats.getRawMovementSpeedStr(), stats.getSpeedStr(percentage)));
         stats.slots().ifPresent(slots -> lines.add(
                 buildStatLine(config, I18nKeys.SLOTS, slots, stats.minSlots(), stats.maxSlots(), stats.getSlotsStr(percentage))
         ));
@@ -336,9 +389,52 @@ public class DisplayService {
         return lines;
     }
 
+    /**
+     * @return the raw attribute value, followed by the opening parenthesis of the converted value
+     */
+    private static String formatRawPrefix(
+            @NotNull ModConfig config,
+            @NotNull String rawStr,
+            double value,
+            @NotNull Number min,
+            @NotNull Number max
+    ) {
+        final String reset = config.getColoredStats() ? ChatFormatting.RESET.toString() : "";
+        return getColorTextFormat(config, value, min.doubleValue(), max.doubleValue()) + rawStr + reset + " (";
+    }
+
     private static Component buildStatLine(
             @NotNull ModConfig config,
             @NotNull String labelKey,
+            double value,
+            @NotNull Number min,
+            @NotNull Number max,
+            @NotNull String rawStr,
+            @NotNull String valueStr
+    ) {
+        final String reset = config.getColoredStats() ? ChatFormatting.RESET.toString() : "";
+
+        return Component.literal(
+                I18n.get(labelKey) + ": " +
+                        formatRawPrefix(config, rawStr, value, min, max) +
+                        formatValue(config, value, min, max, valueStr) +
+                        reset + ")"
+        );
+    }
+
+    private static Component buildStatLine(
+            @NotNull ModConfig config,
+            @NotNull String labelKey,
+            double value,
+            @NotNull Number min,
+            @NotNull Number max,
+            @NotNull String valueStr
+    ) {
+        return Component.literal(I18n.get(labelKey) + ": " + formatValue(config, value, min, max, valueStr));
+    }
+
+    private static String formatValue(
+            @NotNull ModConfig config,
             double value,
             @NotNull Number min,
             @NotNull Number max,
@@ -352,12 +448,9 @@ public class DisplayService {
         final String green = config.getColoredStats() ? ChatFormatting.GREEN.toString() : "";
         final String reset = config.getColoredStats() ? ChatFormatting.RESET.toString() : "";
 
-        return Component.literal(
-                I18n.get(labelKey) + ": " +
-                        (displayMin ? (red + min + reset + "/") : "") +
-                        getColorTextFormat(config, value, min.doubleValue(), max.doubleValue()) + valueStr +
-                        (displayMax ? (reset + "/" + green + max) : "")
-        );
+        return (displayMin ? (red + min + reset + "/") : "") +
+                getColorTextFormat(config, value, min.doubleValue(), max.doubleValue()) + valueStr +
+                (displayMax ? (reset + "/" + green + max) : "");
     }
 
     public static void renderOverlayMessage(

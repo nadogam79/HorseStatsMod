@@ -2,13 +2,22 @@ package dev.gallon.domain;
 
 import org.jetbrains.annotations.NotNull;
 
+import java.util.Locale;
 import java.util.Optional;
 
+/**
+ * @param rawHealth        base value of the max_health attribute, without modifiers nor conversion
+ * @param rawJumpStrength  base value of the jump_strength attribute, without modifiers nor conversion
+ * @param rawMovementSpeed base value of the movement_speed attribute, without modifiers nor conversion
+ */
 public record HorseStats(
         @NotNull String name,
         @NotNull Double health,
         @NotNull Double jumpHeight,
         @NotNull Double speed,
+        double rawHealth,
+        double rawJumpStrength,
+        double rawMovementSpeed,
         @NotNull Optional<Integer> slots,
         @NotNull Optional<String> owner,
         @NotNull MountType mountType
@@ -337,16 +346,32 @@ public record HorseStats(
         return computePercentage(slots.orElse(minSlots()), minSlots(), maxSlots());
     }
 
+    static @NotNull String formatRaw(double value) {
+        return String.format(Locale.ROOT, "%.6f", value);
+    }
+
+    public @NotNull String getRawHealthStr() {
+        return String.format(Locale.ROOT, "%.2f", rawHealth);
+    }
+
+    public @NotNull String getRawJumpStrengthStr() {
+        return formatRaw(rawJumpStrength);
+    }
+
+    public @NotNull String getRawMovementSpeedStr() {
+        return formatRaw(rawMovementSpeed);
+    }
+
     public @NotNull String getHealthStr(Boolean percentage) {
-        return percentage ? (getHealthPercentage() + "%") : String.format("%.0f", health);
+        return percentage ? (getHealthPercentage() + "%") : String.format(Locale.ROOT, "%.0f", health);
     }
 
     public @NotNull String getJumpHeightStr(Boolean percentage) {
-        return percentage ? (getJumpHeightPercentage() + "%") : String.format("%.2f", jumpHeight);
+        return percentage ? (getJumpHeightPercentage() + "%") : String.format(Locale.ROOT, "%.2f", jumpHeight);
     }
 
     public @NotNull String getSpeedStr(Boolean percentage) {
-        return percentage ? (getSpeedPercentage() + "%") : String.format("%.2f", speed);
+        return percentage ? (getSpeedPercentage() + "%") : String.format(Locale.ROOT, "%.2f", speed);
     }
 
     public @NotNull String getSlotsStr(Boolean percentage) {

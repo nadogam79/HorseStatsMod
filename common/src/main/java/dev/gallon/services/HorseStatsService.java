@@ -44,6 +44,9 @@ public class HorseStatsService {
                             health,
                             jumpHeight,
                             speedInBlocksPerSecond,
+                            healthAttr.get().getBaseValue(),
+                            jumpAttr.get().getBaseValue(),
+                            speedAttr.get().getBaseValue(),
                             Optional.ofNullable(slots == 0 ? null : slots),
                             ownerUUID.flatMap(UserCacheService::getUsername),
                             switch (horse) {
